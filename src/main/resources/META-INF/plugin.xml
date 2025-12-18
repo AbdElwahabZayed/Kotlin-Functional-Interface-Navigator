@@ -1,0 +1,63 @@
+<idea-plugin>
+    <id>com.funinterface.marker.plugin</id>
+    <name>Fun Interface Implementation Marker</name>
+    <version>1.0.0</version>
+    <vendor email="support@example.com" url="https://example.com">
+        Fun Interface Plugin
+    </vendor>
+
+    <description><![CDATA[
+        <p>Marks functional interface implementations with gutter icons.</p>
+        <ul>
+            <li>Shows icon beside fun interface declarations</li>
+            <li>Shows icon beside internal function implementations passed to fun interfaces</li>
+            <li>Navigate between fun interface and its implementations</li>
+            <li>Tool window with overview of all implementations</li>
+            <li>Ctrl+Alt+F to find implementations</li>
+        </ul>
+    ]]></description>
+
+    <change-notes><![CDATA[
+        <p>1.0.0 - Initial release</p>
+    ]]></change-notes>
+
+    <idea-version since-build="232" until-build="252.*"/>
+
+    <depends>com.intellij.modules.platform</depends>
+    <depends>com.intellij.modules.java</depends>
+    <depends>org.jetbrains.kotlin</depends>
+    <depends>org.jetbrains.android</depends>
+
+    <extensions defaultExtensionNs="org.jetbrains.kotlin">
+        <!-- Mark as compatible with K2 mode -->
+        <supportsKotlinPluginMode supportsK2="true"/>
+    </extensions>
+
+    <extensions defaultExtensionNs="com.intellij">
+        <codeInsight.lineMarkerProvider
+                language="kotlin"
+                implementationClass="com.funinterface.plugin.markers.FunInterfaceLineMarkerProvider"/>
+
+        <codeInsight.lineMarkerProvider
+                language="kotlin"
+                implementationClass="com.funinterface.plugin.markers.FunInterfaceImplementationLineMarkerProvider"/>
+
+        <toolWindow
+                id="Fun Interface Implementations"
+                anchor="right"
+                icon="/icons/toolwindow.svg"
+                factoryClass="com.funinterface.plugin.toolwindow.FunInterfaceToolWindowFactory"/>
+    </extensions>
+
+    <actions>
+        <action id="FunInterfaceFindImplementations"
+                class="com.funinterface.plugin.actions.FindImplementationsAction"
+                text="Find Fun Interface Implementations"
+                description="Find all implementations of fun interfaces">
+            <add-to-group group-id="EditorPopupMenu" anchor="last"/>
+            <keyboard-shortcut keymap="$default" first-keystroke="control alt F"/>
+            <keyboard-shortcut keymap="Mac OS X" first-keystroke="meta alt F"/>
+            <keyboard-shortcut keymap="Mac OS X 10.5+" first-keystroke="meta alt F"/>
+        </action>
+    </actions>
+</idea-plugin>
