@@ -1,35 +1,46 @@
 <idea-plugin>
     <id>com.funinterface.marker.plugin</id>
     <name>Fun Interface Implementation Marker</name>
-    <version>1.0.0</version>
+    <version>1.1.0</version>
     <vendor email="support@example.com" url="https://example.com">
         Fun Interface Plugin
     </vendor>
 
     <description><![CDATA[
-        <p>Marks functional interface implementations with gutter icons.</p>
+        <p>Marks Kotlin <code>fun interface</code> declarations and their implementations with gutter icons,
+        and provides bidirectional navigation between them.</p>
         <ul>
-            <li>Shows icon beside fun interface declarations</li>
-            <li>Shows icon beside internal function implementations passed to fun interfaces</li>
-            <li>Navigate between fun interface and its implementations</li>
-            <li>Tool window with overview of all implementations</li>
-            <li>Ctrl+Alt+F to find implementations</li>
+            <li>Icon beside every <code>fun interface</code> declaration (distinct icon when no implementation exists)</li>
+            <li>Icon beside functions, properties, and lambdas used as SAM implementations</li>
+            <li>Click to navigate between a fun interface and its implementations</li>
+            <li>Detects lambdas, function references, property references, and SAM conversions</li>
+            <li>Supports fun interfaces used as function return types (e.g. DI <code>@Provides</code>)</li>
+            <li><code>Ctrl+Alt+F</code> (Windows/Linux) or <code>Cmd+Alt+F</code> (macOS) to find implementations</li>
         </ul>
     ]]></description>
 
     <change-notes><![CDATA[
-        <p>1.0.0 - Initial release</p>
+        <p><b>1.1.0</b></p>
+        <ul>
+            <li>Distinct icon when a fun interface has no implementations yet</li>
+            <li>Detects property-reference SAM conversions (<code>::someVal</code>) — fixes DI factories</li>
+            <li>Detects fun interface used as a function return type</li>
+            <li>Gutter icons computed off the EDT via <code>collectSlowLineMarkers</code> — large files are responsive again</li>
+            <li>Search scope restricted to Kotlin source files; test roots excluded</li>
+            <li>Plugin now works in plain IntelliJ IDEA Community (no Android plugin required)</li>
+            <li>Compatibility: IntelliJ IDEA / Android Studio builds 241 – 253.*</li>
+        </ul>
+        <p><b>1.0.0</b> — Initial release</p>
     ]]></change-notes>
 
-    <idea-version since-build="232" until-build="252.*"/>
+    <idea-version since-build="241" until-build="253.*"/>
 
     <depends>com.intellij.modules.platform</depends>
     <depends>com.intellij.modules.java</depends>
     <depends>org.jetbrains.kotlin</depends>
-    <depends>org.jetbrains.android</depends>
 
     <extensions defaultExtensionNs="org.jetbrains.kotlin">
-        <!-- Mark as compatible with K2 mode -->
+        <!-- Compatible with the K2 Kotlin compiler mode. -->
         <supportsKotlinPluginMode supportsK2="true"/>
     </extensions>
 
@@ -41,12 +52,6 @@
         <codeInsight.lineMarkerProvider
                 language="kotlin"
                 implementationClass="com.funinterface.plugin.markers.FunInterfaceImplementationLineMarkerProvider"/>
-
-        <toolWindow
-                id="Fun Interface Implementations"
-                anchor="right"
-                icon="/icons/toolwindow.svg"
-                factoryClass="com.funinterface.plugin.toolwindow.FunInterfaceToolWindowFactory"/>
     </extensions>
 
     <actions>

@@ -1,180 +1,170 @@
 # Fun Interface Implementation Marker Plugin
 
-An IntelliJ IDEA / Android Studio plugin that adds gutter icons beside Kotlin fun interface declarations and their implementations, making it easy to navigate between fun interfaces and the code that implements them.
+An IntelliJ IDEA / Android Studio plugin that adds gutter icons beside Kotlin `fun interface` declarations and their implementations, making it easy to spot which interfaces are wired up — and to navigate between declaration and implementation in one click.
 
 ## Features
 
-- **Gutter Icons**: Visual markers beside fun interface declarations and implementations
-- **Navigation**: Click icons to navigate between fun interfaces and their implementations
-- **Internal Function Detection**: Special highlighting for internal functions used as implementations
-- **Tool Window**: Overview of all fun interfaces and implementations in your project
-- **Quick Action**: Press `Ctrl+Alt+F` to find implementations at cursor
+- **Two-state declaration icon** — distinct gutter icons for fun interfaces that *have* implementations vs. those that don't yet. Catches dead / stale APIs at a glance.
+- **Implementation icon** — icon beside named functions that are used as fun interface implementations via `::functionName`.
+- **Bidirectional navigation** — click a declaration icon to jump to implementations, or an implementation icon to jump to the interface.
+- **Smart detection** — lambdas, function references, property references, SAM conversions, and fun interface used as a function return type.
+- **Quick action** — press `Ctrl+Alt+F` (Windows/Linux) or `Cmd+Alt+F` (macOS) to list implementations at the caret.
+- **Responsive on large projects** — reference searches are dispatched via IntelliJ's slow-line-marker pipeline, so highlighting never blocks the editor.
 
 ## Supported Patterns
 
-The plugin detects the following fun interface implementation patterns:
-
-### 1. Lambda Expressions
+### 1. Lambda argument
 ```kotlin
 fun interface OnClickListener {
     fun onClick(view: View)
 }
 
-// Lambda implementation - shows icon
-val listener = OnClickListener { view ->
-    println("Clicked")
-}
+val listener = OnClickListener { view -> println("Clicked") }   // lambda → impl icon
 ```
 
-### 2. Function References
+### 2. Function reference
 ```kotlin
-// Function reference - shows icon
-internal fun handleClick(view: View) {
-    println("Handled")
-}
+internal fun handleClick(view: View) { … }                      // fn ref → impl icon on handleClick
 
 val listener = OnClickListener(::handleClick)
 ```
 
-### 3. SAM Conversion
+### 3. SAM conversion via property type
 ```kotlin
-// SAM conversion - shows icon
-val listener: OnClickListener = { view ->
-    println("SAM conversion")
+val listener: OnClickListener = { view -> println("Clicked") }  // lambda → impl icon
+val listener2: OnClickListener = ::handleClick                  // fn ref  → impl icon
+```
+
+### 4. Property reference into a fun-interface constructor (DI-style)
+```kotlin
+fun interface IsGdprExperienceUseCase : () -> Boolean
+
+internal interface AppConfigRepository {
+    val isGdprEnabled: Boolean
 }
+
+@Provides
+fun provideIsGdprExperienceUseCase(
+    repo: AppConfigRepository
+): IsGdprExperienceUseCase = IsGdprExperienceUseCase(repo::isGdprEnabled)   // property ref → impl
+```
+
+### 5. Fun interface as a function return type
+```kotlin
+fun provide(): IsGdprExperienceUseCase = ::computeFlag           // SAM at return site
 ```
 
 ## Installation
 
 ### From Disk (Development)
 1. Build the plugin: `./gradlew buildPlugin`
-2. In IntelliJ IDEA: **Settings** → **Plugins** → ⚙️ → **Install Plugin from Disk**
-3. Select `build/distributions/fun-interface-marker-plugin-1.0.0.zip`
-4. Restart IDE
+2. In IntelliJ IDEA: **Settings** → **Plugins** → ⚙️ → **Install Plugin from Disk…**
+3. Select `build/distributions/fun-interface-marker-plugin-1.1.0.zip`
+4. Restart the IDE
 
-### From JetBrains Marketplace (Coming Soon)
-Search for "Fun Interface Implementation Marker" in the plugin marketplace.
+### From JetBrains Marketplace
+*Coming soon — search for "Fun Interface Implementation Marker".*
 
 ## Usage
 
-### Gutter Icons
+### Declaration-side gutter
+Every `fun interface` gets an icon on its name identifier.
 
-**Fun Interface Declaration**:
-- Icon appears beside `fun interface` declarations
-- Click to see all implementations
-- Shows count of implementations in tooltip
+- **Has implementations** → coloured icon; click shows a picker (or jumps directly when there's only one).
+- **No implementations yet** → greyed-out icon with "No implementations" tooltip.
 
-**Implementations**:
-- Icon appears beside lambdas and function references
-- Click to navigate to fun interface declaration
-- Internal functions are specially marked
+### Implementation-side gutter
+Named functions passed to a fun interface via `::functionName` get an icon on their name identifier. Click navigates to the fun interface; if the function is used for multiple interfaces, a picker appears.
 
-### Tool Window
+Lambdas deliberately do **not** get a second gutter icon — they're visually tied to their call site already, and doubling up would just clutter the margin.
 
-Open the **Fun Interface Implementations** tool window (typically on the right sidebar):
-- Tree view of all fun interfaces
-- Expandable list of implementations per interface
-- Double-click to navigate to source
-- Refresh button to update the view
-
-### Keyboard Shortcut
-
-Press `Ctrl+Alt+F` (Windows/Linux) or `Cmd+Alt+F` (macOS):
-- On fun interface: Shows all implementations
-- On function: Shows which fun interfaces it implements
-- Elsewhere: Shows all implementations in project
+### Keyboard Shortcut (`Ctrl+Alt+F` / `Cmd+Alt+F`)
+Behaviour is caret-aware:
+- On a `fun interface` → list all its implementations.
+- On a named function → list every fun interface that function implements.
+- Elsewhere → list every implementation project-wide.
 
 ## Requirements
 
-- IntelliJ IDEA 2023.2+ or Android Studio Hedgehog+
+- **IntelliJ IDEA 2024.1+** / **Android Studio Jellyfish (2023.3.1) or newer** (builds 241 – 253.*)
 - Kotlin plugin enabled
 - Java 17+
 
-## Configuration
-
-The plugin works out-of-the-box with no configuration needed.
-
 ## Compatibility
 
-- **Platform**: IntelliJ IDEA 2023.2 - 2024.1.*
-- **Language**: Kotlin only (Java SAM interfaces not supported)
-- **Detection**: Direct implementations only (call-site detection)
+| Aspect          | Supported                                        |
+| --------------- | ------------------------------------------------ |
+| IDE build range | 241 – 253.* (IntelliJ 2024.1 – 2025.3)           |
+| Languages       | Kotlin only (Java SAM interfaces are not marked) |
+| Kotlin mode     | Both the legacy compiler and K2                  |
+| Scope           | Production sources (test roots excluded)         |
+
+## Configuration
+
+No configuration required — the plugin works out of the box. Gutter icons can be toggled globally under **Settings → Editor → General → Gutter Icons** (categories "Fun interface declarations" and "Fun interface implementations").
 
 ## Development
 
-### Building from Source
-
+### Building from source
 ```bash
-# Clone the repository
 git clone https://github.com/yourusername/fun-interface-marker-plugin.git
 cd fun-interface-marker-plugin
 
-# Build the plugin
-./gradlew buildPlugin
-
-# Run in IDE sandbox for testing
-./gradlew runIde
+./gradlew buildPlugin    # produces build/distributions/*.zip
+./gradlew runIde         # opens a sandbox IDE for manual testing
 ```
 
-### Project Structure
-
+### Project structure
 ```
-src/main/kotlin/com/funinterface/plugin/
-├── icons/              # Icon loading
-├── markers/            # Line marker providers (gutter icons)
-├── analysis/           # PSI analysis and implementation detection
-├── navigation/         # Navigation handlers
-├── toolwindow/         # Tool window implementation
-└── actions/            # Keyboard actions
-```
-
-### Running Tests
-
-```bash
-./gradlew test
+src/main/
+├── kotlin/com/funinterface/plugin/
+│   ├── analysis/    — fun-interface detection and implementation search
+│   ├── actions/     — Ctrl+Alt+F editor action
+│   ├── icons/       — icon constants
+│   └── markers/     — gutter-icon providers (declaration + implementation)
+└── resources/
+    ├── META-INF/plugin.xml
+    └── icons/       — SVGs (light + _dark variants)
 ```
 
 ## Known Limitations
 
-- Only detects direct implementations (call-site)
-- Does not track implementations through variable reassignments
-- Kotlin fun interfaces only (Java SAM interfaces not supported)
-- Performance may degrade on very large projects (10K+ files)
+- Only detects direct call-site and type-reference usages (no tracking through variable reassignment).
+- Kotlin only — Java SAM interfaces and Java callers are not marked.
+- The "no implementations" state reflects production sources only; impls that live exclusively in test sources are treated as absent.
 
 ## Contributing
 
-Contributions are welcome! Please feel free to submit a Pull Request.
+Pull requests are welcome!
 
 1. Fork the repository
-2. Create your feature branch (`git checkout -b feature/amazing-feature`)
-3. Commit your changes (`git commit -m 'Add amazing feature'`)
-4. Push to the branch (`git push origin feature/amazing-feature`)
-5. Open a Pull Request
+2. Create a feature branch (`git checkout -b feature/thing`)
+3. Commit your changes
+4. Push and open a Pull Request
 
 ## License
 
-This project is licensed under the Apache License 2.0 - see the LICENSE file for details.
+Apache License 2.0 — see `LICENSE`.
 
 ## Support
 
-If you encounter any issues or have suggestions:
-- Open an issue on GitHub
-- Contact: support@example.com
+Issues and suggestions: open a GitLab issue or contact `support@example.com`.
 
 ## Changelog
 
-### 1.0.0 (Initial Release)
-- Gutter icons for fun interfaces and implementations
-- Bidirectional navigation
-- Tool window with tree view
-- Ctrl+Alt+F find action
-- Support for lambdas, function references, and SAM conversions
-- Internal function detection and marking
+### 1.1.0
+- Distinct icon for fun interfaces with no implementations yet.
+- Detects property-reference SAM conversions (`::someVal`) — fixes the DI `@Provides` factory pattern.
+- Detects fun interface used as a function return type (`fun provide(): Foo = …`).
+- Gutter icons computed off the EDT via `collectSlowLineMarkers` — large files stay responsive.
+- Search scope restricted to Kotlin production sources; test roots excluded.
+- Plugin no longer requires the Android plugin; works in plain IntelliJ IDEA Community.
+- Bumped supported range to IntelliJ 2024.1 – 2025.3 (builds 241 – 253.*).
+- Removed legacy tool window, orphaned icon references, and dead code.
 
-## Screenshots
-
-*Coming soon - add screenshots of the plugin in action*
+### 1.0.0
+- Initial release — gutter icons for fun interfaces and implementations, bidirectional navigation, `Ctrl+Alt+F` action, support for lambdas, function references, and SAM conversions.
 
 ---
 
-Made with ❤️ for the Kotlin community
+Made for the Kotlin community.

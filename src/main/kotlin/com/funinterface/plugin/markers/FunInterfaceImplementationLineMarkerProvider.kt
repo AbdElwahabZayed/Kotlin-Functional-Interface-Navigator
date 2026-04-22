@@ -1,182 +1,121 @@
 package com.funinterface.plugin.markers
 
-import com.funinterface.plugin.analysis.FunInterfaceDetector
 import com.funinterface.plugin.analysis.ImplementationFinder
+import com.funinterface.plugin.analysis.ImplementationFinder.ImplementationInfo
 import com.funinterface.plugin.icons.FunInterfaceIcons
 import com.intellij.codeInsight.daemon.LineMarkerInfo
-import com.intellij.codeInsight.daemon.LineMarkerProvider
+import com.intellij.codeInsight.daemon.LineMarkerProviderDescriptor
 import com.intellij.codeInsight.daemon.impl.PsiElementListNavigator
 import com.intellij.ide.util.DefaultPsiElementCellRenderer
 import com.intellij.openapi.editor.markup.GutterIconRenderer
+import com.intellij.openapi.progress.ProgressManager
+import com.intellij.openapi.project.DumbService
 import com.intellij.psi.PsiElement
-import com.intellij.psi.NavigatablePsiElement
-import com.intellij.ui.awt.RelativePoint
-import org.jetbrains.kotlin.psi.*
+import com.intellij.psi.impl.source.tree.LeafPsiElement
+import org.jetbrains.kotlin.psi.KtNamedDeclaration
+import org.jetbrains.kotlin.psi.KtNamedFunction
+import org.jetbrains.kotlin.psi.KtParameter
+import org.jetbrains.kotlin.psi.KtProperty
 import java.awt.event.MouseEvent
 import java.util.function.Supplier
+import javax.swing.Icon
+import kotlin.streams.asSequence
 
 /**
- * Line marker provider that adds icons beside implementations of fun interfaces
- * Marks lambdas and function references that are passed to fun interfaces
+ * Paints the gutter icon next to every named function that is used as a `fun interface`
+ * implementation via a callable reference (`::functionName`).
+ *
+ * Lambda implementations are deliberately *not* marked here: they are visually associated with
+ * their call site already (the `MyFunInterface { … }` block), so adding a second gutter icon on
+ * the lambda body would be redundant noise.
+ *
+ * Like [FunInterfaceLineMarkerProvider], the reference search runs in [collectSlowLineMarkers] on
+ * a pooled thread rather than during per-element highlighting, which keeps the editor responsive
+ * on large files.
  */
-class FunInterfaceImplementationLineMarkerProvider : LineMarkerProvider {
+class FunInterfaceImplementationLineMarkerProvider : LineMarkerProviderDescriptor() {
 
-    override fun getLineMarkerInfo(element: PsiElement): LineMarkerInfo<*>? {
-        return when (element) {
-            is KtNamedFunction -> markFunctionIfUsedAsFunInterfaceImpl(element)
-            // TODO: Add lambda marking support (requires different approach for PsiElement type)
-            // is KtLambdaExpression -> markLambdaIfFunInterfaceImpl(element)
-            else -> null
-        }
-    }
+    override fun getName(): String = "Fun interface implementations"
+    override fun getIcon(): Icon = FunInterfaceIcons.IMPLEMENTATION
+    override fun getLineMarkerInfo(element: PsiElement): LineMarkerInfo<*>? = null
 
-    /**
-     * Mark a named function if it's used as a fun interface implementation
-     */
-    private fun markFunctionIfUsedAsFunInterfaceImpl(function: KtNamedFunction): LineMarkerInfo<*>? {
-        val usages = ImplementationFinder.isFunctionUsedAsFunInterfaceImpl(function)
-        if (usages.isEmpty()) return null
-
-        val identifier = function.nameIdentifier ?: return null
-
-        val tooltipText = buildTooltipText(usages)
-
-        return LineMarkerInfo(
-            identifier,
-            identifier.textRange,
-            FunInterfaceIcons.IMPLEMENTATION,
-            { tooltipText },
-            { e, elt -> navigateToFunInterface(e, usages) },
-            GutterIconRenderer.Alignment.LEFT,
-            Supplier { "Fun Interface Implementation" }
-        )
-    }
-
-    // TODO: Implement lambda marking - currently disabled due to PsiElement type inference issues
-    // /**
-    //  * Mark a lambda if it's a fun interface implementation
-    //  * Note: This is more complex and requires checking the parent context
-    //  */
-    // private fun markLambdaIfFunInterfaceImpl(lambda: KtLambdaExpression): LineMarkerInfo<*>? {
-    //     // Implementation placeholder
-    //     return null
-    // }
-
-    /**
-     * Find the fun interface that a lambda implements
-     */
-    private fun findFunInterfaceForLambda(lambda: KtLambdaExpression): KtClass? {
-        // Check parent context to determine if this lambda is passed to a fun interface
-        val parent = lambda.parent
-
-        when (parent) {
-            is KtLambdaArgument -> {
-                // Lambda argument: MyFunInterface { }
-                val callExpr = parent.parent as? KtCallExpression
-                return findFunInterfaceFromCallExpression(callExpr)
-            }
-            is KtValueArgument -> {
-                // Value argument: MyFunInterface({ })
-                val callExpr = parent.parent?.parent as? KtCallExpression
-                return findFunInterfaceFromCallExpression(callExpr)
-            }
-            is KtProperty -> {
-                // Property initializer: val x: FunInterface = { }
-                val typeReference = parent.typeReference
-                return findFunInterfaceFromTypeReference(typeReference)
-            }
-        }
-
-        return null
-    }
-
-    /**
-     * Find fun interface from a call expression
-     */
-    private fun findFunInterfaceFromCallExpression(callExpr: KtCallExpression?): KtClass? {
-        if (callExpr == null) return null
-
-        val callee = callExpr.calleeExpression as? KtNameReferenceExpression ?: return null
-        val resolved = callee.reference?.resolve()
-
-        return when (resolved) {
-            is KtClass -> if (FunInterfaceDetector.isFunInterface(resolved)) {
-                resolved
-            } else null
-            is KtPrimaryConstructor -> {
-                val containingClass = resolved.getContainingClassOrObject() as? KtClass
-                if (containingClass != null && FunInterfaceDetector.isFunInterface(containingClass)) {
-                    containingClass
-                } else null
-            }
-            else -> null
-        }
-    }
-
-    /**
-     * Find fun interface from a type reference
-     */
-    private fun findFunInterfaceFromTypeReference(typeRef: KtTypeReference?): KtClass? {
-        if (typeRef == null) return null
-
-        val typeElement = typeRef.typeElement as? KtUserType ?: return null
-        val referenceExpr = typeElement.referenceExpression ?: return null
-        val resolved = referenceExpr.reference?.resolve() as? KtClass ?: return null
-
-        return if (FunInterfaceDetector.isFunInterface(resolved)) {
-            resolved
-        } else null
-    }
-
-    /**
-     * Build tooltip text for implementations
-     */
-    private fun buildTooltipText(usages: List<ImplementationFinder.ImplementationInfo>): String {
-        return buildString {
-            append("Implements fun interface")
-            if (usages.first().isInternal) append(" (internal)")
-            append(":\n")
-            usages.forEach { usage ->
-                append("• ${usage.funInterface.name}\n")
-            }
-        }.trim()
-    }
-
-    /**
-     * Navigate to fun interface when clicked
-     */
-    private fun navigateToFunInterface(
-        e: MouseEvent,
-        usages: List<ImplementationFinder.ImplementationInfo>
+    override fun collectSlowLineMarkers(
+        elements: MutableList<out PsiElement>,
+        result: MutableCollection<in LineMarkerInfo<*>>
     ) {
-        when {
-            usages.isEmpty() -> return
-            usages.size == 1 -> {
-                val funInterface = usages.first().funInterface
-                (funInterface as? com.intellij.pom.Navigatable)?.navigate(true)
-            }
-            else -> {
-                val elements = usages.map { it.funInterface }
-                    .filterIsInstance<NavigatablePsiElement>()
-                    .toTypedArray()
+        if (elements.isEmpty()) return
 
-                if (elements.isNotEmpty()) {
-                    PsiElementListNavigator.openTargets(
-                        e,
-                        elements,
-                        "Navigate to Fun Interface",
-                        null,
-                        DefaultPsiElementCellRenderer()
-                    )
+        // Single cheap project-wide pre-check: if there are no fun interfaces in the
+        // project at all, skip every reference search on this file.
+        val project = elements.first().project
+        if (DumbService.isDumb(project)) return
+        if (!ImplementationFinder.projectHasAnyFunInterface(project)) return
+        elements.parallelStream().forEach { element ->
+            ProgressManager.checkCanceled()
+            asReferenceableDeclarationIdentifier(element)?.let { (leaf, declaration) ->
+                val usages = ImplementationFinder.findFunInterfacesImplementedBy(declaration)
+                if (usages.isNotEmpty()) {
+                    result += buildMarker(leaf, usages)
                 }
             }
         }
     }
 
-    /**
-     * Navigate to a single element
-     */
-    private fun navigateToElement(e: MouseEvent, element: PsiElement) {
-        (element as? com.intellij.pom.Navigatable)?.navigate(true)
+    private fun asReferenceableDeclarationIdentifier(
+        element: PsiElement
+    ): Pair<LeafPsiElement, KtNamedDeclaration>? {
+        if (element !is LeafPsiElement) return null
+        val declaration: KtNamedDeclaration = when (val parent = element.parent) {
+            is KtNamedFunction -> parent
+            is KtProperty      -> parent
+            is KtParameter     -> parent.takeIf { it.hasValOrVar() } ?: return null
+            else               -> return null
+        }
+        if (declaration.nameIdentifier !== element) return null
+        return element to declaration
+    }
+
+    private fun buildMarker(
+        anchor: LeafPsiElement,
+        usages: List<ImplementationInfo>
+    ): LineMarkerInfo<PsiElement> {
+        val tooltip = buildTooltip(usages)
+        return LineMarkerInfo(
+            anchor,
+            anchor.textRange,
+            FunInterfaceIcons.IMPLEMENTATION,
+            { tooltip },
+            { e, _ -> navigateToFunInterfaces(e, usages) },
+            GutterIconRenderer.Alignment.LEFT,
+            Supplier { "Go to fun interface" }
+        )
+    }
+
+    private fun buildTooltip(usages: List<ImplementationInfo>): String = buildString {
+        append("Implements fun interface")
+        if (usages.all { it.isInternal }) append(" (internal)")
+        append(':')
+        usages.asSequence().forEach { usage ->
+            append("\n• ")
+            append(usage.funInterface.name ?: "<anonymous>")
+        }
+    }
+
+    private fun navigateToFunInterfaces(
+        mouseEvent: MouseEvent,
+        usages: List<ImplementationInfo>
+    ) {
+        when (usages.size) {
+            0 -> Unit
+            1 -> (usages.first().funInterface as? com.intellij.pom.Navigatable)?.navigate(true)
+            else ->
+                PsiElementListNavigator.openTargets(
+                    mouseEvent,
+                    usages.map { it.funInterface }.toTypedArray(),
+                    "Navigate to Fun Interface",
+                    null,
+                    DefaultPsiElementCellRenderer()
+                )
+        }
     }
 }
