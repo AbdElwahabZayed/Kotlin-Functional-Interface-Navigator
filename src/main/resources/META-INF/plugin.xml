@@ -33,7 +33,7 @@
         <p><b>1.0.0</b> — Initial release</p>
     ]]></change-notes>
 
-    <idea-version since-build="241" until-build="253.*"/>
+    <idea-version since-build="241" until-build="261.*"/>
 
     <depends>com.intellij.modules.platform</depends>
     <depends>com.intellij.modules.java</depends>
