@@ -1,7 +1,7 @@
 <idea-plugin>
     <id>com.funinterface.marker.plugin</id>
     <name>Fun Interface Implementation Marker</name>
-    <version>1.1.0</version>
+    <version>1.1.1</version>
     <vendor email="support@example.com" url="https://example.com">
         Fun Interface Plugin
     </vendor>
@@ -20,6 +20,15 @@
     ]]></description>
 
     <change-notes><![CDATA[
+        <p><b>1.1.1</b></p>
+        <ul>
+            <li>Fixes multi-second IDE freezes: gutter-marker search no longer holds a
+                non-cancellable read lock while the EDT waits for the write lock</li>
+            <li>Marker collection runs sequentially on the daemon thread (was <code>parallelStream</code>
+                on the fork-join pool, where cancellation was a no-op)</li>
+            <li>Reverse lookup (function ➜ fun interface) now uses a single cached project-wide index
+                instead of a per-declaration project-wide reference search</li>
+        </ul>
         <p><b>1.1.0</b></p>
         <ul>
             <li>Distinct icon when a fun interface has no implementations yet</li>

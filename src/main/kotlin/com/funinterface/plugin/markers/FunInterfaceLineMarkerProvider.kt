@@ -9,12 +9,12 @@ import com.intellij.codeInsight.daemon.LineMarkerProviderDescriptor
 import com.intellij.codeInsight.daemon.impl.PsiElementListNavigator
 import com.intellij.ide.util.DefaultPsiElementCellRenderer
 import com.intellij.openapi.editor.markup.GutterIconRenderer
+import com.intellij.openapi.progress.ProgressManager
 import com.intellij.psi.PsiElement
 import com.intellij.psi.impl.source.tree.LeafPsiElement
 import org.jetbrains.kotlin.psi.KtClass
 import java.awt.event.MouseEvent
 import java.util.function.Supplier
-import java.util.stream.Collectors
 import javax.swing.Icon
 
 /**
@@ -44,17 +44,16 @@ class FunInterfaceLineMarkerProvider : LineMarkerProviderDescriptor() {
         elements: MutableList<out PsiElement>,
         result: MutableCollection<in LineMarkerInfo<*>>
     ) {
-        val markers = elements.parallelStream()
-            .map(::asFunInterfaceNameIdentifier)
-            .filter { it != null }
-            .map { pair ->
-                val (leaf, ktClass) = pair!!
-                val impls = ImplementationFinder.findImplementationsOf(ktClass)
-                buildMarker(leaf, ktClass, impls)
-            }
-            .collect(Collectors.toList())
-
-        result += markers
+        // Runs sequentially on the daemon's own thread — which carries a write-action-priority
+        // progress indicator, so ProgressManager.checkCanceled() below aborts the search the moment
+        // the EDT needs the write lock. parallelStream() used to fan this onto the FJ common pool,
+        // where checkCanceled is a no-op and the read lock was never released — the freeze.
+        for (element in elements) {
+            ProgressManager.checkCanceled()
+            val (leaf, ktClass) = asFunInterfaceNameIdentifier(element) ?: continue
+            val impls = ImplementationFinder.findImplementationsOf(ktClass)
+            result += buildMarker(leaf, ktClass, impls)
+        }
     }
 
     /**

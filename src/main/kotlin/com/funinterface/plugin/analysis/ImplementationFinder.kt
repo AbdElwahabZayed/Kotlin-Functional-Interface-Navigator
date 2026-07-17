@@ -71,9 +71,6 @@ object ImplementationFinder {
      */
     enum class ImplementationType { LAMBDA, FUNCTION_REFERENCE, SAM_CONVERSION }
 
-    /** Intermediate match while walking upward from a `::ref` usage to its enclosing context. */
-    private data class CallableRefSite(val funInterface: KtClass, val type: ImplementationType)
-
     // ---------------------------------------------------------------------------------------------
     // Public API
     // ---------------------------------------------------------------------------------------------
@@ -125,8 +122,10 @@ object ImplementationFinder {
      * Reverse lookup: returns the fun interfaces that [declaration] implements via callable
      * reference (`::declaration`) at a fun-interface-typed site.
      *
-     * Short-circuits to an empty list when the project contains no fun interfaces at all,
-     * avoiding all reference-search work for the common case.
+     * Backed by a single project-wide index ([implementationsByDeclaration]) computed once per PSI
+     * modification, so this is an O(1) map lookup. This replaces the old per-declaration
+     * project-wide `ReferencesSearch`, which made a per-file highlight pass cost
+     * O(declarations × project size) — the root cause of the multi-second UI freezes.
      */
     fun findFunInterfacesImplementedBy(
         declaration: KtNamedDeclaration
@@ -134,18 +133,37 @@ object ImplementationFinder {
         val project = declaration.project
         // Cheap short-circuit — avoids indexing work when project has zero fun interfaces.
         if (!projectHasAnyFunInterface(project)) return emptyList()
+        return implementationsByDeclaration(project)[declaration].orEmpty()
+    }
 
-        return CachedValuesManager.getCachedValue(declaration) {
-            val value = safeRead(emptyList()) {
-                if (DumbService.isDumb(project)) return@safeRead emptyList()
-                computeFunInterfacesImplementedBy(declaration)
+    /**
+     * Project-wide reverse index: named declaration ➜ the fun interfaces it implements via a
+     * callable reference (`::name`) or SAM conversion.
+     *
+     * Built from a single traversal of [findAllImplementations] (which itself does one cached
+     * `ReferencesSearch` per fun interface) and cached on [PsiModificationTracker.MODIFICATION_COUNT].
+     * Lambda implementations have no named declaration to key on and are naturally excluded.
+     */
+    private fun implementationsByDeclaration(
+        project: Project
+    ): Map<KtNamedDeclaration, List<ImplementationInfo>> =
+        CachedValuesManager.getManager(project).getCachedValue(project) {
+            val value = safeRead(emptyMap<KtNamedDeclaration, List<ImplementationInfo>>()) {
+                if (DumbService.isDumb(project)) {
+                    return@safeRead emptyMap<KtNamedDeclaration, List<ImplementationInfo>>()
+                }
+                findAllImplementations(project)
+                    .asSequence()
+                    .mapNotNull { info ->
+                        (info.implementation as? KtNamedDeclaration)?.let { it to info }
+                    }
+                    .groupBy({ it.first }, { it.second })
             }
             CachedValueProvider.Result.create(
                 value,
                 PsiModificationTracker.MODIFICATION_COUNT
             )
         }
-    }
 
     /**
      * Convenience: cross-join of [findAllFunInterfaces] and [findImplementationsOf].
@@ -208,69 +226,9 @@ object ImplementationFinder {
         return seen.values.toList()
     }
 
-    /**
-     * For each usage of [declaration] as `::declaration`, determines whether the enclosing
-     * context expects a fun interface, and records the pairing. Deduplicated per fun interface.
-     */
-    private fun computeFunInterfacesImplementedBy(
-        declaration: KtNamedDeclaration
-    ): List<ImplementationInfo> {
-        val scope = productionKotlinScope(declaration.project)
-        val seen = LinkedHashMap<KtClass, ImplementationInfo>()
-        ReferencesSearch.search(declaration, scope).asSequence().asStream().forEach { reference ->
-            ProgressManager.checkCanceled()
-            val callableRef = reference.element.parent as? KtCallableReferenceExpression
-                ?: return@forEach
-            val hit = findFunInterfaceForCallableRefSite(callableRef) ?: return@forEach
-            seen.putIfAbsent(
-                hit.funInterface,
-                ImplementationInfo(
-                    funInterface = hit.funInterface,
-                    implementation = declaration,
-                    implementationType = hit.type,
-                    isInternal = declaration.hasModifier(KtTokens.INTERNAL_KEYWORD),
-                    functionName = declaration.name
-                )
-            )
-        }
-        return seen.values.toList()
-    }
-
     // ---------------------------------------------------------------------------------------------
     // Analysis helpers (unchanged semantics, minor performance tweaks)
     // ---------------------------------------------------------------------------------------------
-
-    /**
-     * Climbs from a `::ref` expression to the construct that gives it a type — a call argument
-     * (explicit pass), or a typed property/function (SAM conversion on the RHS) — and returns
-     * the matched fun interface plus the inferred [ImplementationType].
-     */
-    private fun findFunInterfaceForCallableRefSite(
-        callableRef: KtCallableReferenceExpression
-    ): CallableRefSite? = when (val parent = callableRef.parent) {
-        is KtValueArgument -> {
-            val callExpr = parent.parent?.parent as? KtCallExpression
-            callExpr?.let { findFunInterfaceFromCallExpression(it) }
-                ?.let { CallableRefSite(it, ImplementationType.FUNCTION_REFERENCE) }
-        }
-
-        is KtProperty ->
-            findFunInterfaceFromTypeReference(parent.typeReference)
-                ?.let { CallableRefSite(it, ImplementationType.SAM_CONVERSION) }
-
-        is KtNamedFunction ->
-            findFunInterfaceFromTypeReference(parent.typeReference)
-                ?.let { CallableRefSite(it, ImplementationType.SAM_CONVERSION) }
-
-        else -> null
-    }
-
-    /** Resolves an explicit type annotation to a `fun interface` class, or null. */
-    private fun findFunInterfaceFromTypeReference(typeRef: KtTypeReference?): KtClass? {
-        val userType = typeRef?.typeElement as? KtUserType ?: return null
-        val resolved = userType.referenceExpression?.mainReference?.resolve() as? KtClass ?: return null
-        return resolved.takeIf(::isFunInterface)
-    }
 
     /**
      * Dispatches a single reference hit of [funInterface] based on its immediate parent:
