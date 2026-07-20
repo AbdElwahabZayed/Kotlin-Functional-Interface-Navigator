@@ -59,7 +59,7 @@ fun provide(): IsGdprExperienceUseCase = ::computeFlag           // SAM at retur
 ### From Disk (Development)
 1. Build the plugin: `./gradlew buildPlugin`
 2. In IntelliJ IDEA: **Settings** → **Plugins** → ⚙️ → **Install Plugin from Disk…**
-3. Select `build/distributions/fun-interface-marker-plugin-1.1.0.zip`
+3. Select `build/distributions/fun-interface-marker-plugin-1.1.1.zip`
 4. Restart the IDE
 
 ### From JetBrains Marketplace
@@ -86,7 +86,7 @@ Behaviour is caret-aware:
 
 ## Requirements
 
-- **IntelliJ IDEA 2024.1+** / **Android Studio Jellyfish (2023.3.1) or newer** (builds 241 – 253.*)
+- **IntelliJ IDEA 2024.1+** / **Android Studio Jellyfish (2023.3.1) or newer** (builds 241 – 261.*)
 - Kotlin plugin enabled
 - Java 17+
 
@@ -94,7 +94,7 @@ Behaviour is caret-aware:
 
 | Aspect          | Supported                                        |
 | --------------- | ------------------------------------------------ |
-| IDE build range | 241 – 253.* (IntelliJ 2024.1 – 2025.3)           |
+| IDE build range | 241 – 261.* (IntelliJ 2024.1 – 2025.3)           |
 | Languages       | Kotlin only (Java SAM interfaces are not marked) |
 | Kotlin mode     | Both the legacy compiler and K2                  |
 | Scope           | Production sources (test roots excluded)         |
@@ -107,8 +107,8 @@ No configuration required — the plugin works out of the box. Gutter icons can 
 
 ### Building from source
 ```bash
-git clone https://github.com/yourusername/fun-interface-marker-plugin.git
-cd fun-interface-marker-plugin
+git clone https://code.corp.indeed.com/atregub/kofin.git
+cd kofin
 
 ./gradlew buildPlugin    # produces build/distributions/*.zip
 ./gradlew runIde         # opens a sandbox IDE for manual testing
@@ -151,6 +151,11 @@ Apache License 2.0 — see `LICENSE`.
 Issues and suggestions: open a GitLab issue or contact `support@example.com`.
 
 ## Changelog
+
+### 1.1.1
+- Fixes multi-second IDE freezes: the gutter-marker search no longer holds a non-cancellable read lock while the EDT waits for the write lock.
+- Marker collection now runs sequentially on the daemon thread (previously `parallelStream()` on the fork-join common pool, where `ProgressManager.checkCanceled()` was a no-op and the read lock was never released).
+- Reverse lookup (function → fun interface) now uses a single cached project-wide index instead of a per-declaration project-wide reference search, so a per-file highlight pass is O(1) per declaration instead of O(declarations × project size).
 
 ### 1.1.0
 - Distinct icon for fun interfaces with no implementations yet.
