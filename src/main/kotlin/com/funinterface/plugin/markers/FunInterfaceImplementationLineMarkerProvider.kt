@@ -19,7 +19,6 @@ import org.jetbrains.kotlin.psi.KtProperty
 import java.awt.event.MouseEvent
 import java.util.function.Supplier
 import javax.swing.Icon
-import kotlin.streams.asSequence
 
 /**
  * Paints the gutter icon next to every named function that is used as a `fun interface`
@@ -50,13 +49,16 @@ class FunInterfaceImplementationLineMarkerProvider : LineMarkerProviderDescripto
         val project = elements.first().project
         if (DumbService.isDumb(project)) return
         if (!ImplementationFinder.projectHasAnyFunInterface(project)) return
-        elements.parallelStream().forEach { element ->
+        // Sequential on the daemon thread so ProgressManager.checkCanceled() actually cancels when
+        // the EDT wants the write lock. Each lookup is now an O(1) hit against a cached project-wide
+        // index (see ImplementationFinder.findFunInterfacesImplementedBy), not a per-declaration
+        // project-wide reference search.
+        for (element in elements) {
             ProgressManager.checkCanceled()
-            asReferenceableDeclarationIdentifier(element)?.let { (leaf, declaration) ->
-                val usages = ImplementationFinder.findFunInterfacesImplementedBy(declaration)
-                if (usages.isNotEmpty()) {
-                    result += buildMarker(leaf, usages)
-                }
+            val (leaf, declaration) = asReferenceableDeclarationIdentifier(element) ?: continue
+            val usages = ImplementationFinder.findFunInterfacesImplementedBy(declaration)
+            if (usages.isNotEmpty()) {
+                result += buildMarker(leaf, usages)
             }
         }
     }
